@@ -103,7 +103,8 @@ Board::Board(std::uint32_t seed) : rng_(seed) {
     generatePlayableBoard();
 }
 
-Board::Board(const Grid& initial, std::uint32_t seed) : grid_(initial), rng_(seed) {}
+Board::Board(const Grid& initial, std::uint32_t seed, const SpecialGrid& specials)
+    : grid_(initial), specials_(specials), rng_(seed) {}
 
 void Board::reset(std::uint32_t seed) {
     rng_.seed(seed);
@@ -114,11 +115,22 @@ const Grid& Board::grid() const noexcept {
     return grid_;
 }
 
+const SpecialGrid& Board::specials() const noexcept {
+    return specials_;
+}
+
 GemType Board::gemAt(Pos pos) const noexcept {
     if (!inBounds(pos)) {
         return GemType::Empty;
     }
     return grid_[pos.row][pos.col];
+}
+
+SpecialType Board::specialAt(Pos pos) const noexcept {
+    if (!inBounds(pos)) {
+        return SpecialType::None;
+    }
+    return specials_[pos.row][pos.col];
 }
 
 bool Board::inBounds(Pos pos) const noexcept {
@@ -135,6 +147,20 @@ bool Board::areAdjacent(Pos a, Pos b) const noexcept {
 
 void Board::swapCells(Pos a, Pos b) noexcept {
     std::swap(grid_[a.row][a.col], grid_[b.row][b.col]);
+    std::swap(specials_[a.row][a.col], specials_[b.row][b.col]);
+}
+
+void Board::setSpecial(Pos pos, SpecialType special) noexcept {
+    if (inBounds(pos) && grid_[pos.row][pos.col] != GemType::Empty) {
+        specials_[pos.row][pos.col] = special;
+    }
+}
+
+void Board::placeSpecial(Pos pos, GemType gem, SpecialType special) noexcept {
+    if (inBounds(pos)) {
+        grid_[pos.row][pos.col] = gem;
+        specials_[pos.row][pos.col] = special;
+    }
 }
 
 std::bitset<kCellCount> Board::findMatches() const {
@@ -150,6 +176,7 @@ int Board::clear(const std::bitset<kCellCount>& cells) noexcept {
         GemType& cell = grid_[index / kBoardSize][index % kBoardSize];
         if (cell != GemType::Empty) {
             cell = GemType::Empty;
+            specials_[index / kBoardSize][index % kBoardSize] = SpecialType::None;
             ++cleared;
         }
     }
@@ -166,10 +193,13 @@ CollapseResult Board::collapseAndRefill() {
             if (gem == GemType::Empty) {
                 continue;
             }
+            const SpecialType special = specials_[row][col];
             if (writeRow != row) {
                 grid_[writeRow][col] = gem;
+                specials_[writeRow][col] = special;
                 grid_[row][col] = GemType::Empty;
-                result.falls.push_back({{row, col}, {writeRow, col}, gem});
+                specials_[row][col] = SpecialType::None;
+                result.falls.push_back({{row, col}, {writeRow, col}, gem, special});
             }
             --writeRow;
         }
@@ -177,6 +207,7 @@ CollapseResult Board::collapseAndRefill() {
         for (int row = 0; row <= writeRow; ++row) {
             const GemType gem = randomGem();
             grid_[row][col] = gem;
+            specials_[row][col] = SpecialType::None;
             result.spawns.push_back({{row, col}, gem});
         }
     }
@@ -185,6 +216,47 @@ CollapseResult Board::collapseAndRefill() {
 }
 
 std::optional<Move> Board::findHint() const {
+    // Best hint first: rainbow + another special clears the entire board.
+    for (int row = 0; row < kBoardSize; ++row) {
+        for (int col = 0; col < kBoardSize; ++col) {
+            if (grid_[row][col] == GemType::Empty) {
+                continue;
+            }
+            const SpecialType first = specialAt({row, col});
+            if (col + 1 < kBoardSize && grid_[row][col + 1] != GemType::Empty) {
+                const SpecialType second = specialAt({row, col + 1});
+                if ((first == SpecialType::ColorBomb && second != SpecialType::None) ||
+                    (second == SpecialType::ColorBomb && first != SpecialType::None)) {
+                    return Move{{row, col}, {row, col + 1}};
+                }
+            }
+            if (row + 1 < kBoardSize && grid_[row + 1][col] != GemType::Empty) {
+                const SpecialType second = specialAt({row + 1, col});
+                if ((first == SpecialType::ColorBomb && second != SpecialType::None) ||
+                    (second == SpecialType::ColorBomb && first != SpecialType::None)) {
+                    return Move{{row, col}, {row + 1, col}};
+                }
+            }
+        }
+    }
+
+    // Next: any other special combo, including rainbow + normal gem.
+    for (int row = 0; row < kBoardSize; ++row) {
+        for (int col = 0; col < kBoardSize; ++col) {
+            if (grid_[row][col] == GemType::Empty) {
+                continue;
+            }
+            if (col + 1 < kBoardSize && grid_[row][col + 1] != GemType::Empty &&
+                specialComboTriggers(specialAt({row, col}), specialAt({row, col + 1}))) {
+                return Move{{row, col}, {row, col + 1}};
+            }
+            if (row + 1 < kBoardSize && grid_[row + 1][col] != GemType::Empty &&
+                specialComboTriggers(specialAt({row, col}), specialAt({row + 1, col}))) {
+                return Move{{row, col}, {row + 1, col}};
+            }
+        }
+    }
+
     for (int row = 0; row < kBoardSize; ++row) {
         for (int col = 0; col < kBoardSize; ++col) {
             if (grid_[row][col] == GemType::Empty) {
@@ -216,14 +288,16 @@ bool Board::hasLegalMove() const {
 }
 
 Rearrangement Board::rearrangeUntilPlayable() {
-    Rearrangement result{grid_, grid_};
+    Rearrangement result{grid_, grid_, specials_, specials_};
     if (tryShuffleExisting()) {
         result.after = grid_;
+        result.specialsAfter = specials_;
         return result;
     }
 
     generatePlayableBoard();
     result.after = grid_;
+    result.specialsAfter = specials_;
     return result;
 }
 
@@ -235,6 +309,9 @@ GemType Board::randomGem() {
 void Board::fillWithoutMatches() {
     for (auto& row : grid_) {
         row.fill(GemType::Empty);
+    }
+    for (auto& row : specials_) {
+        row.fill(SpecialType::None);
     }
 
     for (int row = 0; row < kBoardSize; ++row) {
@@ -281,25 +358,32 @@ void Board::generatePlayableBoard() {
 }
 
 bool Board::tryShuffleExisting() {
-    const Grid original = grid_;
-    std::vector<GemType> gems;
-    gems.reserve(kCellCount);
-    for (const auto& row : grid_) {
-        for (const GemType gem : row) {
-            if (gem == GemType::Empty) {
+    struct Tile {
+        GemType gem;
+        SpecialType special;
+    };
+    const Grid originalGrid = grid_;
+    const SpecialGrid originalSpecials = specials_;
+    std::vector<Tile> tiles;
+    tiles.reserve(kCellCount);
+    for (int row = 0; row < kBoardSize; ++row) {
+        for (int col = 0; col < kBoardSize; ++col) {
+            if (grid_[row][col] == GemType::Empty) {
                 return false;
             }
-            gems.push_back(gem);
+            tiles.push_back({grid_[row][col], specials_[row][col]});
         }
     }
 
     constexpr int kMaxShuffleAttempts = 500;
     for (int attempt = 0; attempt < kMaxShuffleAttempts; ++attempt) {
-        std::shuffle(gems.begin(), gems.end(), rng_);
+        std::shuffle(tiles.begin(), tiles.end(), rng_);
         std::size_t index = 0;
-        for (auto& row : grid_) {
-            for (GemType& gem : row) {
-                gem = gems[index++];
+        for (int row = 0; row < kBoardSize; ++row) {
+            for (int col = 0; col < kBoardSize; ++col) {
+                grid_[row][col] = tiles[index].gem;
+                specials_[row][col] = tiles[index].special;
+                ++index;
             }
         }
         if (matchMaskOf(grid_).none() && findHint().has_value()) {
@@ -307,7 +391,8 @@ bool Board::tryShuffleExisting() {
         }
     }
 
-    grid_ = original;
+    grid_ = originalGrid;
+    specials_ = originalSpecials;
     return false;
 }
 

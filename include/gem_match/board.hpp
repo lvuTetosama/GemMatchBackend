@@ -14,6 +14,7 @@ struct GemFall {
     Pos from{};
     Pos to{};
     GemType gem = GemType::Empty;
+    SpecialType special = SpecialType::None;
 };
 
 struct GemSpawn {
@@ -29,6 +30,8 @@ struct CollapseResult {
 struct Rearrangement {
     Grid before{};
     Grid after{};
+    SpecialGrid specialsBefore{};
+    SpecialGrid specialsAfter{};
 };
 
 class Board {
@@ -38,17 +41,22 @@ public:
 
     // Low-level constructor used by tests or to restore a known board.
     // It does not alter the supplied cells or verify their playability.
-    explicit Board(const Grid& initial, std::uint32_t seed = 0);
+    explicit Board(const Grid& initial, std::uint32_t seed = 0,
+                   const SpecialGrid& specials = SpecialGrid{});
 
     void reset(std::uint32_t seed);
 
     [[nodiscard]] const Grid& grid() const noexcept;
+    [[nodiscard]] const SpecialGrid& specials() const noexcept;
     [[nodiscard]] GemType gemAt(Pos pos) const noexcept;
+    [[nodiscard]] SpecialType specialAt(Pos pos) const noexcept;
     [[nodiscard]] bool inBounds(Pos pos) const noexcept;
     [[nodiscard]] bool areAdjacent(Pos a, Pos b) const noexcept;
 
     // Low-level operations. Callers are responsible for bounds and adjacency.
     void swapCells(Pos a, Pos b) noexcept;
+    void setSpecial(Pos pos, SpecialType special) noexcept;
+    void placeSpecial(Pos pos, GemType gem, SpecialType special) noexcept;
     [[nodiscard]] std::bitset<kCellCount> findMatches() const;
     int clear(const std::bitset<kCellCount>& cells) noexcept;
     CollapseResult collapseAndRefill();
@@ -68,6 +76,7 @@ private:
     bool tryShuffleExisting();
 
     Grid grid_{};
+    SpecialGrid specials_{};
     std::mt19937 rng_;
 };
 

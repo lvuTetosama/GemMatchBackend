@@ -21,6 +21,48 @@ enum class GemType : std::uint8_t {
 
 using Grid = std::array<std::array<GemType, kBoardSize>, kBoardSize>;
 
+enum class SpecialType : std::uint8_t {
+    None = 0,
+    RowBlaster,
+    ColumnBlaster,
+    Bomb,
+    ColorBomb
+};
+
+using SpecialGrid = std::array<std::array<SpecialType, kBoardSize>, kBoardSize>;
+
+[[nodiscard]] constexpr bool isSpecial(SpecialType special) noexcept {
+    return special != SpecialType::None;
+}
+
+[[nodiscard]] constexpr const char* specialName(SpecialType special) noexcept {
+    switch (special) {
+        case SpecialType::None:
+            return "none";
+        case SpecialType::RowBlaster:
+            return "row blaster";
+        case SpecialType::ColumnBlaster:
+            return "column blaster";
+        case SpecialType::Bomb:
+            return "bomb";
+        case SpecialType::ColorBomb:
+            return "rainbow gem";
+    }
+    return "unknown";
+}
+
+// A swap is always legal when it combines two specials, or when one of them is
+// the rainbow gem (which then clears the color of the other gem).
+[[nodiscard]] constexpr bool specialComboTriggers(SpecialType a, SpecialType b) noexcept {
+    if (a == SpecialType::None && b == SpecialType::None) {
+        return false;
+    }
+    if (a == SpecialType::ColorBomb || b == SpecialType::ColorBomb) {
+        return true;
+    }
+    return a != SpecialType::None && b != SpecialType::None;
+}
+
 [[nodiscard]] constexpr bool isGem(GemType gem) noexcept {
     switch (gem) {
         case GemType::Red:
