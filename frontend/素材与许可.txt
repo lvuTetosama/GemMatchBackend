@@ -1,0 +1,86 @@
+﻿宝石迷阵 · 绯红街机
+
+连锁火焰与选中效果
+本工程按像素绘制火焰和铜色选中边框。火焰的运动参考 Balatro 的 Steam 实机视频 Accolades Gameplay Video（约 6.2 秒起）。
+https://store.steampowered.com/app/2379780/Balatro/
+
+六种宝石
+直接沿用原工程「暮色工坊」里的六张成品贴图。新界面没有调用生图模型。
+
+标题、分数门槛与胜利文字
+「宝石迷阵」「至少得分」「你赢了！」用 Noto Sans SC 2.04 排印，导出为 art/icons 中的 wordmark.svg、threshold.svg 和 win-0.svg 至 win-3.svg。
+© 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. SIL Open Font License 1.1。许可正文见 fonts/OFL.txt。
+
+其余中文
+Fusion Pixel Font 12px Proportional zh_hans，TakWolf，2026.11.10。
+https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10
+SIL Open Font License 1.1。完整许可和相关字体的说明见 fonts/OFL.txt 及 fonts/LICENSES。
+
+数字和英文
+m6x11plus by Daniel Linssen. Free to use with attribution.
+https://managore.itch.io/m6x11
+从公开的 WOFF 容器还原为 TTF，保留原字体表、作者与授权信息。
+https://github.com/yorickguacamole/m6x11-font
+
+图标
+Pixelarticons 1.8.1 by Gerrit Halfmann，MIT。通用图标的 SVG 原件和许可在 art/icons 下，运行时统一着色。
+https://github.com/halfmage/pixelarticons
+
+选中与消除
+四角星取自 Kenney Vleugels 的 Particle Pack 1.1，CC0 1.0。
+https://kenney.nl/assets/particle-pack
+Godot 资源包由 Calinou 整理。原始贴图及许可在 art/kenney 目录。
+https://github.com/Calinou/kenney-particle-pack/tree/ab7086639ee73be31abd87feb21bf1402d4e8144/addons/kenney_particle_pack
+本版在运行时改变星芒大小、颜色和方向。选中、翻转、消除、计分由 Godot 控制，胜利框采用本项目的绘制代码，入场节奏参考用户提供的 https://www.bilibili.com/video/BV1oLkAYmEMJ/ 。
+
+游戏音效
+游戏中的九段音效使用 Kenney（Kenney Vleugels）的 CC0 素材制作。
+https://creativecommons.org/publicdomain/zero/1.0/
+
+note.wav、award.wav、bank.wav 分别用于逐颗报分、乘积弹出和总分入账。
+
+Casino Audio
+https://kenney.nl/assets/casino-audio
+card-place-4.ogg、card-slide-2.ogg、card-slide-4.ogg、card-slide-5.ogg、chip-lay-2.ogg、chips-collide-1.ogg、chips-collide-2.ogg、chips-collide-3.ogg、chips-handle-1.ogg、chips-stack-2.ogg、chips-stack-5.ogg
+
+Impact Sounds
+https://kenney.nl/assets/impact-sounds
+impactGlass_light_001.ogg、impactGlass_light_003.ogg、impactGlass_medium_000.ogg、impactGlass_medium_003.ogg、impactGlass_medium_004.ogg、impactMining_001.ogg、impactMining_002.ogg、impactPunch_heavy_002.ogg、impactSoft_heavy_000.ogg、impactSoft_heavy_002.ogg、impactSoft_heavy_003.ogg、impactSoft_heavy_004.ogg、impactWood_heavy_002.ogg、impactWood_light_001.ogg、impactWood_light_003.ogg
+
+Interface Sounds
+https://kenney.nl/assets/interface-sounds
+confirmation_001.ogg、glass_004.ogg、glass_006.ogg、pluck_001.ogg
+
+RPG Audio
+https://kenney.nl/assets/rpg-audio
+cloth3.ogg、knifeSlice2.ogg
+
+显示效果
+CRT Lite — Dimension Almios，MIT。调整弯曲、色散和亮度，匹配鼠标坐标。
+https://godotshaders.com/shader/crt-lite-scanlines-curved-glass-and-vignette/
+Minimal CRT Shader — blitpxl，CC0。参考其分通道采样方式，新版叠加缓慢移动的细横纹。
+https://godotshaders.com/shader/minimal-crt-shader/
+Warped Rotating Liquid Stripes — Gerardo LCDF，MIT。参考其正弦形变方法，使用原版配色制作随时间流动的漩涡和色带。
+https://godotshaders.com/shader/warped-rotating-liquid-stripes/
+
+MIT License
+Copyright (c) 2026 Dimension Almios (CRT Lite)
+Copyright (c) 2025 Gerardo LCDF (Warped Rotating Liquid Stripes)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
