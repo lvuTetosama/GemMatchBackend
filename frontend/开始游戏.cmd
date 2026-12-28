@@ -12,7 +12,7 @@ if not exist "%ENGINE%" (
   pause
   exit /b 1
 )
-if not exist "bin\turn.exe" (
+if not exist "bin\campaign.exe" (
   call "engine\rebuild.cmd"
   if errorlevel 1 (
     echo 编译失败。请检查是否已安装 Visual Studio 的「使用 C++ 的桌面开发」工作负载。
@@ -20,12 +20,15 @@ if not exist "bin\turn.exe" (
     exit /b 1
   )
 )
+cd /d "%~dp0"
 if /i "%~1"=="editor" (
   start "" "%ENGINE%" --editor --path .
   exit /b 0
 )
-if /i "%~1"=="demo" (
-  start "" "%ENGINE%" --path . -- --demo
-  exit /b 0
-)
-start "" "%ENGINE%" --path .
+if /i "%~1"=="--headless" goto headless
+start "" "%ENGINE%" --path . %*
+exit /b 0
+
+:headless
+"%ENGINE%" --path . %*
+exit /b %errorlevel%

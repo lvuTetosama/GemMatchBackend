@@ -1,7 +1,7 @@
 extends RefCounted
 
 # 所有音色来自本地采样。独立声道让前一声自然收尾，下一颗仍可准时响起。
-const CLIPS := ["button","pick","swipe","snap","back","note","award","bank","finish"]
+const CLIPS := ["button","pick","swipe","snap","back","note","award","bank","finish","blast"]
 const VOICES := 12
 var samples := {}
 var voices: Array[AudioStreamPlayer] = []

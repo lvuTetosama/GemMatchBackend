@@ -12,13 +12,14 @@ const MAX_SPEED := 11.5
 const ACCEL_TIME := MAX_SPEED/GRAVITY
 const ACCEL_DISTANCE := .5*GRAVITY*ACCEL_TIME*ACCEL_TIME
 
+var wave_times := PackedFloat64Array()
 var gap := 0.0
 var duration := 0.0
 var distance := PackedInt32Array()
 var starts := PackedFloat64Array()
 
 func vanish_time(order: int) -> float:
-	return order*gap
+	return order*gap if wave_times.is_empty() else wave_times[order]
 
 # 从静止放手。落差很大时限制最高速度，跨过中间格时继续原来的运动。
 func _travel(t: float) -> float:
@@ -31,7 +32,8 @@ func _time_for(cells: int) -> float:
 	if cells<=ACCEL_DISTANCE: return sqrt(2.0*cells/GRAVITY)
 	return ACCEL_TIME+(cells-ACCEL_DISTANCE)/MAX_SPEED
 
-func prepare(cleared: Array) -> void:
+func prepare(cleared: Array, created: Array = [], times := PackedFloat64Array()) -> void:
+	wave_times = times
 	gap = minf(CLEAR_GAP,MAX_SPREAD/maxi(1,cleared.size()-1))
 	duration = 0.0
 	distance.resize(64)
@@ -40,7 +42,8 @@ func prepare(cleared: Array) -> void:
 	order.resize(64)
 	order.fill(-1)
 	for j in cleared.size():
-		order[cleared[j]] = j
+		# 本轮合成的特殊宝石仍占一格，可随下面的空位下落。
+		if cleared[j] not in created: order[cleared[j]] = j
 	for col in 8:
 		var target := 7
 		var last_landing := 0.0

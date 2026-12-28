@@ -19,7 +19,7 @@ if errorlevel 1 exit /b 1
 
 :compile
 cd /d "%~dp0"
-cl /nologo /O2 /std:c++17 /MT /utf-8 /EHsc /Iinclude /Fo..\build\ src\board.cpp src\game.cpp turn.cpp /Fe:..\bin\turn.exe
+cl /nologo /O2 /std:c++17 /MT /utf-8 /EHsc /I"..\..\include" /Fo..\build\ ..\..\src\board.cpp ..\..\src\game.cpp turn.cpp /Fe:..\bin\campaign.exe
 exit /b %errorlevel%
 
 :missing

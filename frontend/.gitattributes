@@ -1,4 +1,5 @@
-*.cmd text eol=crlf
+# Keep CRLF in the repository so Windows scripts also work in GitHub ZIP downloads.
+*.cmd -text
 *.gd text eol=lf
 *.gdshader text eol=lf
 *.tscn text eol=lf

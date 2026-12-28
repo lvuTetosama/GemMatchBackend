@@ -1,3 +1,3 @@
 @echo off
 chcp 65001 >nul
-call "%~dp0开始游戏.cmd" demo
+call "%~dp0开始游戏.cmd" %* -- --demo

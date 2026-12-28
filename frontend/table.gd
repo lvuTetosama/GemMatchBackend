@@ -7,15 +7,32 @@ const START := Vector2(42,32)
 const BOARD := Rect2(42,32,368,368)
 const BOARD_OFFSET := Vector2(188,0)
 const PANEL_OFFSET := Vector2(-404,0)
-const LIMIT := 20
-const GOAL := 1000
+const GemArt := preload("res://fx/special_gems.gd")
+const STAGE_NAMES := ["初燃之火","纵横风暴","爆破狂欢","虹彩狂潮","完美终章"]
+const STAGE_ICONS := [0,10,19,29,24]
+enum Stage { PLAYING, CLEARED, FAILED }
+var stage := 1
+var stage_count := 5
+var goal := 0
+var state := Stage.PLAYING
+var has_next := false
+var fever_chain := 5
+var gem_values := PackedInt32Array()
+var level_start := PackedStringArray()
+var created := []
+var triggered := []
+var bonus := 0
+var fever := false
+var group_size := 1
+var rule_page := 0
 const BUTTONS := [
 	Rect2(443,254,54,55),Rect2(443,320,54,55),
 	Rect2(504,342,46,34),Rect2(555,342,46,34),
-	Rect2(266,305,108,30),Rect2(443,394,51,25),Rect2(496,394,54,25),Rect2(555,395,46,22)
+	Rect2(266,305,108,30),Rect2(443,394,51,25),Rect2(496,394,54,25),Rect2(555,395,46,22),
+	Rect2(177,305,136,30)
 ]
 const CONFIRM := BUTTONS[4]
-const KEY_DEPTH := [5,5,4,4,5,0,0,3]
+const KEY_DEPTH := [5,5,4,4,5,0,0,3,5]
 const RATE_COLORS := [Color("236589"),Color("ae580f"),Color("c23632")]
 const RATE_LABELS := ["1X","1.5X","2X"]
 const NAMES := ["ruby","amber","moonstone","emerald","sapphire","amethyst"]
@@ -25,18 +42,17 @@ const BASE_BOX := Color("078ae7")
 const CHAIN_BOX := Color("ec413b")
 var blue_fire := ScoreFire.new(BASE_BOX,Color("5efaff"),73,-1.0)
 var red_fire := ScoreFire.new(CHAIN_BOX,Color("ff964e"),127,1.0)
-var gems: Array[Texture2D] = []
 var sfx := preload("res://fx/game_audio.gd").new()
 var cue_index := -1
 
 var game_seed := 43
 var history := PackedStringArray()
-var board := ""
+var board := PackedInt32Array()
 var score := 0
-var steps := LIMIT
+var steps := 0
 var max_chain := 0
 var suggestion := []
-var next_board := ""
+var next_board := PackedInt32Array()
 var result_waiting := false
 var results := []
 var selected := -1
@@ -83,13 +99,22 @@ var second := -1
 var cleared := []
 const FallPlan := preload("res://fx/fall_plan.gd")
 var fall := FallPlan.new()
-var before_clear := ""
+var before_clear := PackedInt32Array()
 var chain := 0
 var fire_level := 0.0
 var fire_drift := 0.0
 var fire_decay := 0.0
 var points := 0
 var star: Texture2D
+# 棋盘大字的四行字面分别为香槟金、青玉、烟紫和玫瑰铜。
+var perfect_ink: Texture2D
+var ink_row := 1 # 青玉。配色试玩入口仍能指定其余三款。
+var blast := preload("res://fx/detonation.gd").new()
+var black_hole := preload("res://fx/black_hole.gd").new()
+const GoldEclipse := preload("res://fx/gold_eclipse.gd")
+var gold_eclipse := GoldEclipse.new()
+var field := preload("res://fx/warp_field.gd").new()
+var full_clear := false
 var cursor_cell := -1
 var hover_head := -1
 var hover_tail := -1
@@ -161,6 +186,7 @@ func _window_size(usable: Vector2i) -> Vector2i:
 
 func _ready() -> void:
 	_setup_display()
+	field.attach(self)
 	# 待机数字和胜利标题共用平滑插值，棋盘仍用原来的像素采样。
 	idle_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	idle_layer.draw.connect(_draw_idle)
@@ -169,7 +195,18 @@ func _ready() -> void:
 		lifts.append(GemLift.new())
 	for key in NAMES:
 		gems.append(texture_file(key))
+	# 一次性生成四套叠饰，共用原有选中、拖动、翻转和下落动画。
+	for kind in range(1,5):
+		for key in NAMES:
+			var original := Image.load_from_file("res://art/"+key+".png")
+			var decorated := GemArt.decorate(original,kind,key)
+			gems.append(ImageTexture.create_from_image(decorated))
 	star = texture_file("kenney/star_07")
+	perfect_ink = texture_file("perfect_ink")
+	for i in 4:
+		if ("--ink-"+str(i+1)) in OS.get_cmdline_user_args(): ink_row = i
+	blast.flame = texture_file("blast")
+	blast.ring = texture_file("ring")
 	var window := get_window()
 	var space := DisplayServer.screen_get_usable_rect(window.current_screen)
 	if space.size.y > 400 and space.size.x > 400 and window.mode == Window.MODE_WINDOWED:
@@ -178,19 +215,66 @@ func _ready() -> void:
 			window.move_to_center()
 	window.mouse_exited.connect(_leave_board)
 	window.focus_exited.connect(_leave_board)
-	_load_results()
 	sfx.prepare(self)
+	if "--black-hole-demo" in OS.get_cmdline_user_args():
+		# 真实第二关中的两步合法交换，先横向后纵向，结束后保留棋盘继续玩。
+		_start(52, "4 12 17 18 2 3 3 11 16 17 9 17 20 28 5 13 next".split(" "))
+		if board.size()!=64: return
+		for move_ in [Vector2i(18,19), Vector2i(45,44)]:
+			if modal!="" or auto_on or _ended(): break
+			active = true
+			await _animate("",.63)
+			_select(move_.x)
+			await _animate("",.44)
+			await _swap(move_.x,move_.y)
+		if DisplayServer.get_name()=="headless": print("Black hole demo ",stage," ",score," ",steps," ",active)
+		return
+	if "--arrows-demo" in OS.get_cmdline_user_args():
+		# 复用正常通关记录，进入同时有橙色横箭和红色竖箭的第二关。
+		_start(39, "3 11 10 11 4 12 3 4 next".split(" "))
+		if DisplayServer.get_name()=="headless" and board.size()==64:
+			print("Arrow demo ",stage," ",board[18]," ",board[45]," ",steps)
+		return
+	if "--perfect-demo" in OS.get_cmdline_user_args():
+		# 从真实对局的第四关开局开始，交换彩虹与炸弹，随后可接着玩。
+		var route := "6 7 10 11 8 16 12 13 3 11 18 19 3 4 next 3 11 4 12 2 3 1 9 28 36 14 22 22 23 5 13 26 27 next 2 10 5 13 5 13 9 10 1 9 10 18 9 10 16 17 16 24 16 17 0 8 2 3 0 8 9 17 16 17 next".split(" ")
+		_start(18,route)
+		if board.size()!=64: return
+		active = true
+		await _animate("",.62)
+		_select(27)
+		await _animate("",.44)
+		await _swap(27,28)
+		if DisplayServer.get_name()=="headless": print("Perfect demo score ",score," ink ",ink_row+1)
+		return
+	if "--blast-demo" in OS.get_cmdline_user_args():
+		# 实际对局的上一手合成炸弹，从下一步起演示引爆，结束后可以接着玩。
+		_start(3635,PackedStringArray(["11","12"]))
+		if board.size()!=64: return
+		level_start.clear()
+		var previous := _query(history)
+		if previous.is_empty(): return
+		for wave in previous.rounds:
+			best_clear = maxi(best_clear,wave.clear.size())
+			max_chain = maxi(max_chain,int(wave.chain))
+		active = true
+		await _animate("",.66)
+		_select(19)
+		await _animate("",.51)
+		await _swap(19,27)
+		if DisplayServer.get_name()=="headless": print("Blast demo score ",score)
+		return
 	var demo := "--demo" in OS.get_cmdline_user_args()
-	# 这一步能自然触发四轮消除，F2 仍使用原来的课堂演示局。
-	_start(91 if demo else randi_range(1,999999))
-	if demo and not board.is_empty():
+	# 固定演示用后端提示自然触发五轮消除。
+	_start(465 if demo else randi_range(1,999999))
+	if demo and _valid_hint():
 		active = true
 		hinting = true
 		queue_redraw()
 		await _animate("",.95)
-		_select(3)
+		_select(int(suggestion[0]))
 		await _animate("",.82)
-		await _swap(3,11)
+		await _swap(int(suggestion[0]),int(suggestion[1]))
 
 func _process(delta: float) -> void:
 	# 交换与结算共用玩家选定的倍速。鼠标跟手、悬停和待机按真实时间响应。
@@ -229,9 +313,9 @@ func _process(delta: float) -> void:
 	if moving:
 		queue_redraw()
 
-# 保留获胜时的实际剩余步数。即使关闭结算框，本局也不能再走棋。
+# 达标时可能还有剩余步数，能否走棋以本关状态为准。
 func _ended() -> bool:
-	return score>=GOAL or steps<=0
+	return state != Stage.PLAYING
 
 # 自动和手动共用一次交换的完整流程。每步只取当前棋盘的合法提示。
 func _auto_step(delta: float) -> void:
@@ -270,31 +354,47 @@ func _leave_board() -> void:
 	_cancel_pointer()
 	queue_redraw()
 
-# 每局最多 20 步。只传入种子和已接受的操作，C++ 根据相同种子重放。
+# 只传种子、有效交换和过关标记。重试从本关入口重放，不丢掉前面通关的记录。
 func _query(moves: PackedStringArray) -> Dictionary:
 	var args := PackedStringArray([str(game_seed)])
 	args.append_array(moves)
 	var output := []
-	var exec_path := ProjectSettings.globalize_path("res://bin/turn.exe")
+	var exec_path := ProjectSettings.globalize_path("res://bin/campaign.exe")
 	var status := OS.execute(exec_path, args, output, false, false)
 	if status == 0 and not output.is_empty():
 		var reply = JSON.parse_string(output[0])
-		if reply is Dictionary and reply.get("board","").length() == 64:
+		if reply is Dictionary and reply.get("protocol") == 2 and reply.board.size() == 64:
+			reply.board = PackedInt32Array(reply.board)
+			for wave in reply.rounds:
+				wave.after = PackedInt32Array(wave.after)
 			return reply
-	problem = "未能运行 bin/turn.exe"
+	problem = "未能运行 bin/campaign.exe"
 	modal = "后端连接失败"
 	push_error(problem + " (%d)" % status)
 	queue_redraw()
 	return {}
 
-func _start(new_seed: int) -> void:
+func _advance() -> void:
+	if state != Stage.CLEARED: return
+	if has_next:
+		var moves := history.duplicate()
+		moves.append("next")
+		_start(game_seed,moves)
+	else:
+		_start(randi_range(1,999999))
+
+func _start(new_seed: int, moves := PackedStringArray()) -> void:
+	field.set_clock(-1.0)
 	# 确认重开时取消旧局正在等待的动画，旧局不能再给新棋盘写入分数。
 	if playback and playback.is_valid(): playback.kill()
 	playback = null
 	sfx.stop()
+	blast.reset()
+	black_hole.reset()
+	full_clear = false
 	_clear_drag()
 	result_waiting = false
-	next_board = ""
+	next_board = PackedInt32Array()
 	first = -1
 	second = -1
 	progress = 0.0
@@ -306,8 +406,14 @@ func _start(new_seed: int) -> void:
 	auto_on = false
 	auto_wait = 0.0
 	game_seed = new_seed
-	history.clear()
-	steps = LIMIT
+	history = moves.duplicate()
+	level_start = history.duplicate()
+	state = Stage.PLAYING
+	steps = 0
+	created = []
+	triggered = []
+	bonus = 0
+	fever = false
 	spend_age = -1.0
 	score = 0
 	max_chain = 0
@@ -325,10 +431,10 @@ func _start(new_seed: int) -> void:
 		lift.height = 0.0
 		lift.speed = 0.0
 	cleared.clear()
-	before_clear = ""
+	before_clear = PackedInt32Array()
 	tally.clear()
 	took_record = false
-	board = ""
+	board = PackedInt32Array()
 	suggestion = []
 	hover = -1
 	last_button = -1
@@ -342,6 +448,16 @@ func _start(new_seed: int) -> void:
 	if not data.is_empty():
 		board = data.board
 		suggestion = data.hint
+		steps = int(data.steps)
+		goal = int(data.goal)
+		stage = int(data.level)
+		stage_count = int(data.levels)
+		state = int(data.state) as Stage
+		has_next = data.has_next
+		fever_chain = int(data.fever_chain)
+		gem_values = PackedInt32Array(data.values)
+		score = int(data.score)
+		_load_results()
 	queue_redraw()
 
 func _center(i: int) -> Vector2:
@@ -371,10 +487,18 @@ func _select(i: int) -> void:
 		_sound("pick")
 	queue_redraw()
 
+# 棋盘扭曲和金色核心共用全消的时间，重开或进入补位立即停用。
+func _sync_field() -> void:
+	var t := -1.0
+	if full_clear and phase in ["award","clear"]:
+		t = progress*duration + (AWARD_TIME if phase=="clear" else 0.)
+	field.set_clock(t)
+
 func _animate(name_: String, seconds: float) -> void:
 	phase = name_
 	duration = seconds
 	progress = 0.0
+	_sync_field()
 	cue_index = -1
 	_audio_frame()
 	queue_redraw()
@@ -385,34 +509,59 @@ func _animate(name_: String, seconds: float) -> void:
 
 func _frame(t: float) -> void:
 	progress = t
+	_sync_field()
 	_audio_frame()
 	queue_redraw()
 
 # 消失顺序和落子共用同一份时间表。计分和下一轮仍以 C++ 给出的棋盘为准。
 func _plan_fall() -> void:
 	before_clear = board
-	fall.prepare(cleared)
+	if full_clear:
+		# 黑洞已经吸空整盘，新一盘从顶部开始依次下落。
+		fall.prepare(cleared,created,gold_eclipse.delays)
+		roll_lead = 0.0
+		return
+	fall.prepare(cleared,created,black_hole.delays if black_hole.active() else blast.delays)
 	# 保持落子与交换的原有相对节拍。计分从第一颗真正消失时开始。
-	roll_lead = clampf(settle_time+TOTAL_TAIL-fall.duration-.02,0.0,CLEAR_TIME-.045)
+	roll_lead = 0.0 if blast.active() else clampf(settle_time+TOTAL_TAIL-fall.duration-.02,0.0,CLEAR_TIME-.045)
 
 # 本轮的每一颗宝石依次亮起，蓝框同步累加。最后一项始终以 C++ 给的分值为准。
 func _prepare_wave(wave: Dictionary) -> void:
 	chain = int(wave.chain)
-	points = int(wave.points)
+	bonus = int(wave.bonus)
+	fever = wave.fever
+	points = int(wave.points)+bonus
+	created = wave.created.map(func(v): return int(v))
+	triggered = wave.triggered.map(func(v): return int(v))
 	cleared = wave.clear.map(func(v): return int(v))
+	# 全清包括彩虹组合与第五轮 FEVER。只改变表现，计分与棋盘沿用后端结果。
+	full_clear = cleared.size()==64
+	if full_clear:
+		blast.reset()
+		black_hole.reset()
+	else:
+		blast.prepare(self,cleared,triggered,false)
+		if blast.active(): black_hole.reset()
+		else: black_hole.prepare(self,cleared,triggered)
 	best_clear = maxi(best_clear,cleared.size())
 	took_record = chain > max_chain
 	max_chain = maxi(max_chain,chain)
 	tally.clear()
+	# 全屏时按行跳分，最多八拍。奖励单列，不再乘一遍连锁。
+	group_size = ceili(cleared.size()/8.0)
 	var subtotal := 0
-	for cell in cleared:
-		subtotal += 10 + int(board[cell])
-		tally.append(subtotal)
-	tally[-1] = int(points/float(chain))
+	for j in cleared.size():
+		subtotal += gem_values[board[cleared[j]] % NAMES.size()]
+		if (j+1)%group_size==0 or j+1==cleared.size():
+			tally.append(subtotal)
+	tally[-1] = int(wave.points/float(chain))
+
 	# 只按本次交换的消除轮次提速。1X 第一拍间隔约 333 ms，随后逐轮缩短，接近 133 ms。
 	var decay := pow(.72,maxi(0,chain-1))
 	cadence = .40+.60*decay
-	beat = POINT_INTERVAL*cadence
+	beat = minf(POINT_INTERVAL,1.16/maxi(1,tally.size()-1))*cadence
+	if full_clear or blast.active():
+		beat = .108*cadence
 	settle_time = 2.0*POINT_INTERVAL*(.55+.45*decay)
 	# 首轮乘积展示约 0.43 秒，再用 0.25 秒等速入账。连续消除时略缩短。
 	transfer_time = .25*NORMAL_RATE*(.85+.15*decay)
@@ -457,7 +606,7 @@ func _swap(a: int,b: int) -> void:
 		if not will_match: await _animate("return",RETURN_TIME)
 	if will_match:
 		history = moves
-		steps -= 1
+		steps = int(data.steps)
 		if steps==0:
 			hinting = false
 			auto_on = false
@@ -467,10 +616,15 @@ func _swap(a: int,b: int) -> void:
 		board[b] = temp
 		for wave in data.rounds:
 			_prepare_wave(wave)
-			await _animate("count",beat*(cleared.size()-1)+FORMULA_HOLD*cadence)
+			var hold := FORMULA_HOLD*cadence
+			if full_clear or blast.active(): hold = maxf(.32,.44*cadence)
+			var count_time := beat*(tally.size()-1)+hold
+			# 高连锁时给七个字母留出一轮完整的跳动时间。
+			if full_clear: count_time = maxf(count_time,1.02)
+			await _animate("count",count_time)
 			await _animate("award",AWARD_TIME)
 			_plan_fall()
-			await _animate("clear",CLEAR_TIME-roll_lead)
+			await _animate("clear",GoldEclipse.DURATION-AWARD_TIME if full_clear else CLEAR_TIME-roll_lead)
 			board = wave.after
 			# 总分和消除可重叠，补位仍从第一颗消失时开始。
 			await _animate("fall",maxf(roll_lead+fall.duration,settle_time+TOTAL_TAIL))
@@ -481,12 +635,14 @@ func _swap(a: int,b: int) -> void:
 		chain = 0
 		board = data.board
 		score = int(data.score)
+		state = int(data.state) as Stage
+		has_next = data.has_next
 		# 一次操作可能有多轮消除。等最后一轮入账再判胜，达标后无需重排或等待下一步。
 		if _ended():
 			auto_on = false
 			hinting = false
 			suggestion = []
-			if score<GOAL: _sound("finish")
+			if state==Stage.FAILED: _sound("finish")
 			_record()
 			result_waiting = modal!="" and modal!="结算中"
 			if not result_waiting: _show_result()
@@ -501,7 +657,8 @@ func _hit(pos: Vector2) -> int:
 	elif modal=="挑战成功": pos -= _win_offset()
 	# 键帽按下时会向下移动，底座也属于按钮的点击区域。
 	for i in BUTTONS.size():
-		if (i==4) != (modal!=""): continue
+		if (i in [4,8]) != (modal!=""): continue
+		if i==8 and modal not in ["游戏规则","重新开始","本局结束"]: continue
 		var target := _key_box(i)
 		target.size.y += KEY_DEPTH[i]
 		if target.has_point(pos): return i
@@ -509,14 +666,18 @@ func _hit(pos: Vector2) -> int:
 
 func _key_box(id: int) -> Rect2:
 	if id==4 and modal=="挑战成功": return WIN_KEY
+	if id==4 and modal in ["游戏规则","重新开始","本局结束"]: return Rect2(327,305,136,30)
 	return BUTTONS[id]
 
 func _show_result() -> void:
 	result_waiting = false
 	win_age = 0.0
-	modal = "挑战成功" if score >= GOAL else "本局结束"
+	modal = "挑战成功" if state==Stage.CLEARED else "本局结束"
 
 func _dismiss() -> void:
+	# 结算后棋盘已锁定。点空白或按 Esc 时保留操作入口，确认按钮负责换关或重试。
+	if modal in ["挑战成功","本局结束"]: return
+	if modal=="后端连接失败" and board.is_empty(): return
 	modal = ""
 	if result_waiting: _show_result()
 	queue_redraw()
@@ -532,18 +693,22 @@ func _button(n: int) -> void:
 				modal = "结算中"
 			else:
 				_show_result()
-		1:
-			if not active and (steps == LIMIT or _ended()):
-				_start(randi_range(1,999999))
-			else:
-				modal = "重新开始"
-		2: modal = "游戏规则"
+		1: modal = "重新开始"
+		2:
+			rule_page = 0
+			modal = "游戏规则"
 		3: modal = "本地排行"
 		4:
-			if modal in ["本局结束","挑战成功","重新开始","后端连接失败"]:
+			match modal:
+				"挑战成功": _advance()
+				"本局结束","重新开始","后端连接失败": _start(game_seed,level_start)
+				_: _dismiss()
+		8:
+			if modal=="游戏规则":
+				rule_page = (rule_page+1)%3
+			elif modal in ["本局结束","重新开始"]:
 				_start(randi_range(1,999999))
-			else:
-				_dismiss()
+
 		5:
 			crt_on = not crt_on
 			_save_display()
@@ -673,7 +838,11 @@ func _input(event: InputEvent) -> void:
 			return
 		match event.keycode:
 			KEY_F2:
-				if not active: _start(43)
+				if not active and not modal: _start(4)
+			KEY_RIGHT, KEY_LEFT:
+				if modal=="游戏规则":
+					rule_page = posmod(rule_page+(1 if event.keycode==KEY_RIGHT else -1),3)
+					queue_redraw()
 			KEY_ESCAPE:
 				_cancel_pointer()
 				if modal: _dismiss()
@@ -747,9 +916,13 @@ func _input(event: InputEvent) -> void:
 		elif start >= 0 and can_play:
 			_release_gem(start,pos)
 
+func _rank_file() -> String:
+	return "res://save/scores-L%d.json" % stage
+
 func _load_results() -> void:
-	if FileAccess.file_exists("res://save/scores.json"):
-		var old = JSON.parse_string(FileAccess.get_file_as_string("res://save/scores.json"))
+	results.clear()
+	if FileAccess.file_exists(_rank_file()):
+		var old = JSON.parse_string(FileAccess.get_file_as_string(_rank_file()))
 		if old is Array:
 			for s in old:
 				if (s is float or s is int) and s >= 0 and results.size() < 5:
@@ -761,7 +934,7 @@ func _record() -> void:
 	results.reverse()
 	if results.size() > 5:
 		results.resize(5)
-	var file := FileAccess.open("res://save/scores.json", FileAccess.WRITE)
+	var file := FileAccess.open(_rank_file(), FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(results))
 
@@ -791,11 +964,18 @@ func _audio_frame() -> void:
 			if index>cue_index:
 				cue_index = index
 				var gain := -7.5 if beat/rate<.12 else -5.5
-				_sound("note",sfx.pitch_for(index,chain),gain)
+				var heavy := full_clear or blast.active()
+				if not heavy or index%2==0 or index==tally.size()-1:
+					_sound("note",sfx.pitch_for(index,chain),gain-1.5 if heavy else gain)
 		"award":
 			if cue_index<0:
 				cue_index = 0
-				_sound("award",1.0,-5.0)
+				if not full_clear and not blast.active(): _sound("award",1.0,-5.0)
+		"clear":
+			# 只在点火瞬间触发一声。多颗炸弹共享声道，避免爆音。
+			if (full_clear or blast.active()) and cue_index<0:
+				cue_index = 0
+				_sound("blast",.90 if full_clear or blast.power>1 else 1.025,-1.25 if fever else 0.0)
 		"fall":
 			# 只在最后一分转入时响一次，达标也不叠加第二声。
 			if cue_index<0 and _transfer()==points:
@@ -809,8 +989,11 @@ func _draw() -> void:
 	# 绘制和鼠标命中共用同一组偏移，弹窗仍使用整个画布。
 	idle_draws.clear()
 	var shake := _win_shake() if modal=="挑战成功" else Vector2.ZERO
-	_move_origin(BOARD_OFFSET+shake)
-	_grid()
+	var kick := Vector2.ZERO
+	if blast.active() and phase in ["clear","fall"]:
+		kick = blast.recoil(_blast_clock())
+	_move_origin(BOARD_OFFSET+shake+kick)
+	if not field.plane.visible: _grid(self)
 	if not board.is_empty():
 		_draw_board()
 	_move_origin(PANEL_OFFSET+shake)
@@ -821,20 +1004,20 @@ func _draw() -> void:
 	idle_layer.visible = not idle_draws.is_empty()
 	if idle_layer.visible: idle_layer.queue_redraw()
 
-func _grid() -> void:
-	_block(BOARD.grow(9),Color(0.08,0.02,0.035,0.62),6)
-	_block(BOARD.grow(7),Color("9f5546"),6)
-	_block(BOARD.grow(6),Color("392730"),5)
-	_block(BOARD.grow(4),Color("17171f"),4)
-	_block(BOARD.grow(1),Color("0e0e17"),2)
+func _grid(target) -> void:
+	target._block(BOARD.grow(9),Color(0.08,0.02,0.035,0.62),6)
+	target._block(BOARD.grow(7),Color("9f5546"),6)
+	target._block(BOARD.grow(6),Color("392730"),5)
+	target._block(BOARD.grow(4),Color("17171f"),4)
+	target._block(BOARD.grow(1),Color("0e0e17"),2)
 	for row in 8:
 		for col in 8:
 			var pos := START + Vector2(col,row)*CELL + Vector2.ONE
 			var base := Color("272632") if (col+row)%2==0 else Color("201f2b")
-			_block(Rect2(pos,Vector2(44,44)),base,2)
-			draw_rect(Rect2(pos+Vector2(2,0),Vector2(40,1)),Color(0.72,0.63,0.69,0.055))
+			target._block(Rect2(pos,Vector2(44,44)),base,2)
+			target.draw_rect(Rect2(pos+Vector2(2,0),Vector2(40,1)),Color(0.72,0.63,0.69,0.055))
 	for corner in [Vector2(38,28),Vector2(413,28),Vector2(38,403),Vector2(413,403)]:
-		_glint(corner,1,Color("ed9a65"))
+		target._glint(corner,1,Color("ed9a65"))
 
 # 左侧计分板使用低饱和度石墨灰。
 const PANEL_FACE := Color("283035")
@@ -856,20 +1039,29 @@ func _wordmark() -> void:
 
 func _target(shown: int) -> void:
 	_case(Rect2(443,39,158,72),Color("103850"))
-	# 达标只换左侧宝石，蓝底、门槛文字和数值位置全程固定。
-	var center := Vector2(472,75)
-	draw_circle(center+Vector2(1,2),24,Color("0b1b29"))
-	draw_circle(center,24,Color("295977"))
-	draw_circle(center,22,Color("101f2c"))
-	var icon := gems[3 if shown>=GOAL else 0]
-	var badge := Rect2(center-Vector2(21.5,21.5),Vector2(43,43))
+	_cn("第%d关" % stage,469,50,Color("91dcff"),2,1)
+	_cn(STAGE_NAMES[stage-1],521,50,PANEL_TEXT,2,1)
+	# 五个切角晶点分别标记已过关、当前关和未到达的关卡。
+	for i in stage_count:
+		var at := Vector2(556+9*i,50)
+		var tint := HONEY if i<stage-1 else (PANEL_TEXT if i==stage-1 else Color("40627a"))
+		_glint(at+Vector2.DOWN,1,PANEL_SHADOW)
+		_glint(at,1,tint)
+		if i==stage-1: draw_rect(Rect2(at,Vector2.ONE),SKY)
+	var center := Vector2(472,83)
+	draw_circle(center+Vector2(1,2),22,Color("0b1b29"))
+	draw_circle(center,22,Color("295977"))
+	draw_circle(center,20,Color("101f2c"))
+	var icon := gems[STAGE_ICONS[stage-1]]
+	var badge := Rect2(center-Vector2(19,19),Vector2(38,38))
 	draw_texture_rect(icon,Rect2(badge.position+Vector2(0,2),badge.size),false,Color(.015,.01,.03,.58))
 	draw_texture_rect(icon,badge,false,Color.WHITE)
-	_case(Rect2(502,53,92,44),Color("192125"))
-	# 至少得分
-	draw_texture_rect(icons.threshold,Rect2(530.5,59,36,10),false,Color("0d1215"))
-	draw_texture_rect(icons.threshold,Rect2(530,58,36,10),false,PANEL_TEXT)
-	_readout("1,000",Vector2(548,81),3,Color("ff5149"),.72,1.8)
+	_case(Rect2(502,61,92,43),Color("192125"))
+	draw_texture_rect(icons.threshold,Rect2(530.5,66,36,10),false,Color("0d1215"))
+	draw_texture_rect(icons.threshold,Rect2(530,65,36,10),false,PANEL_TEXT)
+	var value := str(goal)
+	if value.length()>3: value = value.insert(value.length()-3,",")
+	_readout(value,Vector2(548,88),3,Color("63ebbb" if goal>0 and shown>=goal else "ff5149"),.72,1.8)
 
 func _tally_index() -> int:
 	return mini(tally.size()-1, floori(progress*duration/beat+.00001))
@@ -1052,6 +1244,8 @@ const STREAK_COLORS := [Color("fff5df"),Color("74dcff"),Color("60efbb"),Color("e
 const STREAK_TRAILING_SPACE := 8.0 / 12.0
 
 func _streak_name(n: int) -> String:
+	if n==64: return "全消！"
+	if n>=20: return str(n)+"连！"
 	var digits := "零一二三四五六七八九"
 	if n<10: return digits[n]+"连！"
 	var tens := floori(n/10.0)
@@ -1090,7 +1284,10 @@ func _formula() -> void:
 		red_fire.paint(self,Vector2(532,191),fire_level,strength,fire_drift)
 	# 最后一个完整乘式停稳后，乘积出现和两侧归零发生在同一帧。
 	if phase == "count":
-		_streak(cleared.size(),elapsed)
+		if bonus>0:
+			_pop_number("FEVER" if fever else "PERFECT",Vector2(522,175),3.0,HONEY,elapsed)
+		else:
+			_streak(cleared.size(),elapsed)
 	var pending := _pending()
 	var reset_age := -1.0
 	if phase=="award": reset_age = elapsed
@@ -1125,7 +1322,7 @@ func _controls() -> void:
 		_hint_preview()
 	else:
 		_key(0,"结算" if _ended() else ("收起" if hinting else "提示"),Color("26896e" if hinting else "ed8a0e"))
-	_key(1,"再来" if _ended() and not active else "重开",Color("e6453c"))
+	_key(1,"重开",Color("e6453c"))
 	_key(2,"规则",Color("45525a"))
 	_key(3,"排行",Color("45525a"))
 	draw_rect(Rect2(445,390,154,1),Color("182125"))
@@ -1198,9 +1395,9 @@ func _spend(well: Rect2, t: float, n: int, tint: Color) -> void:
 
 func _key(id: int,s: String,tint: Color) -> void:
 	var r := _key_box(id)
-	var focus := hover==id and ((id==4)==(modal!=""))
+	var focus := hover==id and ((id in [4,8])==(modal!=""))
 	var held := focus and last_button==id
-	var large := id in [0,1,4]
+	var large := id in [0,1,4,8]
 	var depth: int = KEY_DEPTH[id]
 	var travel := depth-1 if held else (-1 if focus else 0)
 	# 底座固定，悬停抬高一像素，按下时键帽贴近底座。
@@ -1263,7 +1460,7 @@ func _focus(i: int, hint := false, opacity := 1.0) -> void:
 	var held := i == pressed
 	var light := .38 if held else (.65 if hint else .86+.12*sin(focus_age*4.2))
 	var rim := Color("915447").lerp(Color("ffb674"),light)
-	var seat := Color("24202d").lerp(Color(COLORS[int(board[i])]),.11 if held else .19)
+	var seat := Color("24202d").lerp(Color(COLORS[board[i]%NAMES.size()]),.11 if held else .19)
 	rim.a = opacity
 	seat.a = opacity
 	_block(r,rim.darkened(.32),2)
@@ -1293,15 +1490,6 @@ func _stone(color_id: int,at: Vector2,size := 40.0,alpha := 1.0) -> void:
 	draw_texture_rect_region(tex,rect,uv,Color(1,1,1,alpha))
 
 # 展示宝石沿自身中心倾斜、抬起或翻转，实际格子及命中范围始终不变。
-func _pose(id: int, at: Vector2, zoom: Vector2, tilt: float, light: float, height := 2.0, shadow_x := 1.0) -> void:
-	var rect := Rect2(Vector2(-20,-20),Vector2(40,40))
-	draw_set_transform(offset+at+Vector2(shadow_x,height),tilt,zoom)
-	var shade := Color(.015,.01,.03,.58).lerp(Color(.022,.012,.03,.57),shadow_x)
-	draw_texture_rect(gems[id],rect,false,shade)
-	draw_set_transform(offset+at,tilt,zoom)
-	draw_texture_rect(gems[id],rect,false,Color(1.0+light,1.0+light,1.0+light))
-	draw_set_transform(offset)
-
 func _spark(at: Vector2, size: Vector2, tint: Color, angle := 0.0) -> void:
 	draw_set_transform(offset+at,angle)
 	draw_texture_rect(star,Rect2(-size*.5,size),false,tint)
@@ -1422,7 +1610,7 @@ func _draw_exchange() -> void:
 # 一束短反光和两粒同色碎光只在有效交换时出现，先于加分文字收住。
 func _landing_glint(id: int, at: Vector2, axis: Vector2, side: Vector2, t: float) -> void:
 	var flash := sin(PI*pow(clampf(t,0.0,1.0),.72))
-	var tint := Color(COLORS[id]).lerp(IVORY,.5)
+	var tint := Color(COLORS[id%NAMES.size()]).lerp(IVORY,.5)
 	var facet := at+axis*10.0+side*9.0
 	_spark(facet,Vector2(24,21)*flash,Color(IVORY,.94*flash),axis.angle()+.16)
 	for direction: int in [-1,1]:
@@ -1476,39 +1664,147 @@ func _draw_board() -> void:
 	if phase == "shuffle":
 		_text("棋盘已重排", Vector2(226,216),16,Color("ffe9bf"))
 
+func _blast_clock() -> float:
+	return progress*duration+(CLEAR_TIME-roll_lead if phase=="fall" else 0.0)
+
 func _draw_wave() -> void:
-	# 两段共用消除时钟，翻转结束时刚好让位给上方宝石。
+	if full_clear and phase!="count":
+		# 收分和清空跨两个阶段使用同一时钟。新棋盘一旦出现，旧棋盘结束绘制。
+		if phase=="award" or phase=="clear":
+			var t := progress*duration+(AWARD_TIME if phase=="clear" else 0.)
+			gold_eclipse.draw_clear(self,t)
+			_perfect_word(t)
+		return
+	# 消除与补位共用时钟，跨阶段时保留吸入、翻转或爆破进度。
 	if phase=="clear" or phase=="fall":
-		var clock := progress*duration + (CLEAR_TIME-roll_lead if phase=="fall" else 0.0)
+		var clock := _blast_clock()
+		if blast.active():
+			# 暂时压暗未消除的格子，计分栏始终保持原亮度。
+			var dim := .21*(1.0-smoothstep(.025,.20,clock))
+			if dim>.001: draw_rect(BOARD,Color(.043,.026,.09,dim))
+			for j in cleared.size():
+				var cell := int(cleared[j])
+				if cell in created and phase=="fall": continue
+				blast.shatter(self,j,cell,before_clear[cell],clock-fall.vanish_time(j))
+			blast.paint(self,clock)
+			return
 		for j in cleared.size():
 			var cell := int(cleared[j])
-			var t := (clock-fall.vanish_time(j))/FallPlan.FLIP_TIME
-			if t<1.0: _flip_out(int(before_clear[cell]),_center(cell),maxf(0.0,t))
+			if cell in created and phase=="fall": continue
+			var age := clock-fall.vanish_time(j)
+			if black_hole.active():
+				black_hole.swallow(self,j,before_clear[cell],_center(cell),age)
+			elif age<FallPlan.FLIP_TIME:
+				_flip_out(int(before_clear[cell]),_center(cell),maxf(0.0,age/FallPlan.FLIP_TIME))
+		if black_hole.active(): black_hole.paint(self,clock)
 		return
 	for j in cleared.size():
 		var cell := int(cleared[j])
 		var gem := int(board[cell])
 		var at := _center(cell)
-		var age := (progress*duration-j*beat)/cadence
+		var age := (progress*duration-floori(j/float(group_size))*beat)/cadence
 		if phase == "award": age = 1.0
 		var jump := sin(PI*clampf(age/POINT_INTERVAL,0.0,1.0))
 		var light := smoothstep(-.045,.04,age)
 		var z := 1.0+.065*light+.11*_kick(age)
-		_pose(gem,at-Vector2(0,2.0*light+4.2*jump),Vector2(z,z),-.12*jump,.17*light+.19*jump,3+2.5*jump)
-	# 每颗对应的分数只在轮到它时弹出，较长的连锁也避免文字堆在一起。
-	if phase != "count": return
+		var heat := .17*light+.19*jump
+		if phase=="award" and blast.active():
+			var draw_in := smoothstep(.0,1.0,progress)
+			var near := 1.0-smoothstep(.0,.093,blast.delays[j])
+			at -= blast.vectors[j]*3*draw_in
+			z -= near*.33*draw_in
+			heat += (near*.52-.1)*draw_in
+		_pose(gem,at-Vector2(0,2.0*light+4.2*jump),Vector2(z,z),-.12*jump,heat,3+2.5*jump)
+	if phase=="award":
+		if blast.active(): blast.charge(self,progress)
+		elif black_hole.active(): black_hole.paint(self,(progress-1.0)*duration)
+	if phase!="count": return
+	if full_clear:
+		_perfect_word()
+		return
+	if not blast.active(): _special_burst()
 	var last := _tally_index()
 	for j in range(maxi(0,last-2),last+1):
 		var age := (progress*duration-j*beat)/cadence
 		if age>=LABEL_LIFE: continue
-		var cell := int(cleared[j])
-		var at := _center(cell)
-		var gem := int(board[cell])
+		var begin := j*group_size
+		var end := mini(begin+group_size,cleared.size())
+		var at := _center(cleared[floori((begin+end-1)*.5)])
+		if cleared.size()==64: at.x = BOARD.get_center().x
 		var k := smoothstep(0.0,LABEL_LIFE,age)
-		# 包括首行在内都向上飘，竖向相连时两行文字不会撞在一起。
 		at.y -= 25.0 + 7.0*k
 		var alpha := 1.0-smoothstep(.19,LABEL_LIFE,age)
-		_gem_points("+"+str(10+gem),at,age,Color(IVORY.lerp(SKY,.50*k),alpha))
+		var gain := tally[j]-(tally[j-1] if j>0 else 0)
+		_gem_points("+"+str(gain),at,age,Color(IVORY.lerp(SKY,.50*k),alpha))
+
+# 彩虹继续在计分时闪烁，箭头改在计分结束后收束。
+func _special_burst() -> void:
+	var t := clampf(progress*duration/(.48*cadence),0.0,1.0)
+	if t>=1.0: return
+	var strength := sin(PI*t)
+	var reach := 1.0-pow(1.0-t,3.0)
+	for i in triggered:
+		var p := _center(i)
+		var kind := floori(board[i]/6.0)
+		if kind==4:
+			for j in 16:
+				var pos := p+Vector2.from_angle(j*TAU/16)*roundf(9+reach*112)
+				if not BOARD.grow(-5).has_point(pos): continue
+				var tint := Color(COLORS[j%6])
+				_glint(pos.round(),2 if t<.48 else 1,Color(tint,strength))
+
+# 与计分栏共用 m6x11plus。字号 144 时七个字母的字面都是 48 × 88，
+# 按实际笔画中心排版，避开等宽字末尾的空白。坐标缩为一半以保留像素网格。
+func _perfect_word(pull_time := -1.0) -> void:
+	const WORD := "PERFECT"
+	const SIZE_PX := 144
+	const PEN := Vector2(-24,44)
+	const STEP := 35.0
+	const STAGGER := .074
+	const FLIGHT := .262
+	var jumping := pull_time<0.
+	var t := progress if jumping else 1.
+	var enter := 1.-pow(1.-clampf(t/.105,0.,1.),3.)
+	var opacity := smoothstep(0.,.055,t)
+	var scale_in := lerpf(.76,1.,enter)
+	var shade := smoothstep(0.,.11,t)
+	if jumping: draw_rect(BOARD,Color(.037,.044,.066,.36*shade))
+	var center := BOARD.get_center()
+	for i in WORD.length():
+		# 第一段保留原来的逐字起跳、压脚和投影。最后一个字母落地才开始吸入。
+		var age := t-.062-STAGGER*i
+		var air := clampf(age/FLIGHT,0.,1.)
+		var arc := 4.*air*(1.-air)
+		var press := sin(PI*clampf((age-FLIGHT)/.061,0.,1.))
+		var stretch := Vector2(1.+.045*press,1.+.095*arc-.085*press)
+		var shift := Vector2((i-3)*STEP*scale_in,3.*shade+7.*(1.-enter)-19.*arc+1.8*press)
+		var tilt := .054*sin(4.3*t-.87*i)
+		var zoom := stretch*scale_in*.5
+		var cast := Vector2(.5,5.+1.8*arc)
+		var alpha := opacity
+		if not jumping:
+			# 同一批字母从当前位置卷入中心，F 先被吸走，P 和 T 最后抵达。
+			var order := absf(float(i-3))
+			var delay := .076*order+(.022 if i>3 else 0.)
+			var u := clampf((pull_time-delay)/(.355+.059*order),0.,1.)
+			if u>=1.: continue
+			var k := pow(u,1.64)
+			var lift := sin(PI*u)
+			shift.y -= (16. if i==3 else 3.)*lift
+			shift.x *= 1.+.045*sin(PI*clampf(pull_time/.32,0.,1.))
+			shift = shift.rotated(-k*(1.04+.61*k))*(1.-k)
+			tilt -= k*(1.13+.11*order)
+			zoom *= Vector2(1.-.22*k,1.+.12*lift)*(1.-k)
+			cast *= 1.-k
+			alpha *= 1.-smoothstep(.82,1.,u)
+			if alpha<.01: continue
+		var at := center+shift
+		draw_set_transform(offset+at+cast,tilt,zoom)
+		draw_string(font_number,PEN,WORD[i],HORIZONTAL_ALIGNMENT_LEFT,-1,SIZE_PX,Color(.009,.017,.023,.89*alpha))
+		draw_set_transform(offset+at,tilt,zoom)
+		var uv := Rect2(50*i,90*ink_row,50,90)
+		draw_texture_rect_region(perfect_ink,Rect2(-25,-45,50,90),uv,Color(1,1,1,alpha))
+	draw_set_transform(offset)
 
 # 整个分值绕同一中心弹出。深色细边把浅色笔画和宝石高光隔开。
 func _gem_points(label: String, at: Vector2, age: float, tint: Color) -> void:
@@ -1617,18 +1913,19 @@ func _win_card() -> void:
 	idle_draws.append(_win_title.bind(ink,offset))
 	_block(Rect2(210,139,220,55),Color("10191e"),4)
 	_cn("最终得分",244,166,PANEL_LABEL,2,1)
-	var score_size := 99 if score<10000 else 86
+	var score_size := 99 if score<10000 else (81 if score<100000 else 66)
 	idle_draws.append(_win_value.bind(str(score),font_number,offset+Vector2(350,165),score_size,PANEL_TEXT,0.0))
 	for i in 2:
 		var x := 210+i*114
 		_block(Rect2(x,201,106,77),Color("303d46"),4)
 		_cn("最佳消除" if i==0 else "最高连锁",x+53,218,PANEL_TEXT,2,1)
 		_block(Rect2(x+5,231,96,42),Color("172127"),3)
-	var best_size := 36 if best_clear<20 else 24
+	var best_size := 36 if best_clear<10 or best_clear==64 else 30
 	var best_tint: Color = STREAK_COLORS[clampi(best_clear-3,0,4)]
 	idle_draws.append(_win_value.bind(_streak_name(best_clear),font_cn,offset+Vector2(263,252),best_size,best_tint,-.85))
 	idle_draws.append(_win_value.bind(str(max_chain),font_number,offset+Vector2(377,251),72,SCARLET,-1.7))
-	_key(4,"开始新的一局",Color("078ae7"))
+	var action: String = "下一关  "+STAGE_NAMES[stage] if has_next else "五关通关  再玩一次"
+	_key(4,action,Color("078ae7" if has_next else "158767"))
 	_move_origin(Vector2.ZERO)
 
 
@@ -1638,10 +1935,33 @@ func _rule_key(x: int, key: String, action: String) -> void:
 	_cn(action,x,282,IVORY,3)
 
 func _draw_rules() -> void:
+	if rule_page==1:
+		var titles := ["横向火箭","纵向火箭","炸弹","彩虹宝石"]
+		var tips := ["横向四连  清一行","纵向四连  清一列","交叉三连  炸开 3×3","五连  换普通宝石清同色"]
+		for i in 4:
+			var y := 151+40*i
+			_sink(Rect2(176,y-18,288,37),PANEL_WELL,3)
+			_stone([6,16,19,29][i],Vector2(198,y),32)
+			_cn(titles[i],247,y,HONEY,2,1)
+			_cn(tips[i],368,y,PANEL_TEXT,2)
+		return
+	if rule_page==2:
+		for i in 3:
+			var y := 150+34*i
+			_stone([19,6,29][i],Vector2(202,y),29)
+			_cn("＋",224,y,PANEL_LABEL)
+			_stone([18,19,10][i],Vector2(246,y),29)
+			_cn(["双炸弹  炸开 5×5","火箭加炸弹  清三行三列","彩虹加任意特殊宝石  全消"][i],361,y,PANEL_TEXT,2,1)
+		_sink(Rect2(176,236,288,59),PANEL_WELL,4)
+		_number("FEVER",229,251,2.4,SCARLET)
+		_cn("同一步第%d轮起自动全消" % fever_chain,364,251,PANEL_TEXT,2)
+		_number("PERFECT",229,278,2.4,HONEY)
+		_cn("全消另加 1000 × 关卡数",364,278,PANEL_TEXT,2)
+		return
 	for i in NAMES.size():
 		var x := 205+46*i
 		_stone(i,Vector2(x,158),40)
-		_number(str(10+i),x,188,3,HONEY)
+		_number(str(gem_values[i]),x,188,3,HONEY)
 
 	_sink(Rect2(176,205,288,31),Color("18191f"),4)
 	_cn("每次消除得分",239,220,IVORY,3)
@@ -1666,13 +1986,18 @@ func _draw_panel() -> void:
 	_block(Rect2(160,78,320,271),Color("932f23"),5)
 	_block(Rect2(164,82,312,263),Color("222228"),5)
 	_slab(Rect2(171,89,298,37),Color("a92e1e"))
-	_cn(modal,320,107,IVORY,4 if modal=="游戏规则" else 3,1)
+	var heading := modal
+	if modal=="游戏规则": heading = ["游戏规则","特殊宝石","组合清场"][rule_page]
+	if modal=="本地排行": heading = "第%d关  本地排行" % stage
+	if modal=="本局结束": heading = "第%d关  未达标" % stage
+	_cn(heading,320,107,IVORY,4 if modal=="游戏规则" else 3,1)
 	_glint(Vector2(203,106),2,HONEY)
 	_glint(Vector2(437,106),2,HONEY)
 	var label := "返回游戏"
 	match modal:
 		"游戏规则":
 			_draw_rules()
+			_key(8,["特殊宝石","组合清场","游戏规则"][rule_page],Color("087fc6"))
 		"本地排行":
 			if results.is_empty():
 				_icon("trophy",Vector2(320,187),38,HONEY)
@@ -1685,9 +2010,10 @@ func _draw_panel() -> void:
 		"重新开始":
 			_cn("当前得分",320,158)
 			_number(str(score+_transfer()),320,197,6,HONEY)
-			_cn("重新开始会放弃本局进度",320,242,IVORY,3)
+			_cn("重试会重置本关，新战役从第一关开始",320,242,IVORY,2)
 			_cn("按 Esc 或点击空白处取消",320,274)
-			label = "开始新局"
+			label = "重试本关"
+			_key(8,"新战役",Color("45525a"))
 		"结算中":
 			_cn("当前得分",320,158)
 			_number(str(score+_transfer()),320,197,6,HONEY)
@@ -1698,8 +2024,9 @@ func _draw_panel() -> void:
 		_:
 			_cn("最终得分",320,158)
 			_number(str(score),320,196,6,HONEY,1)
-			_cn("目标 1000 分",320,236)
+			_cn("目标 %d 分" % goal,320,236)
 			_cn("最高连锁   %d" % max_chain,320,267,IVORY,3)
-			label = "再来一局"
+			label = "重试本关"
+			_key(8,"新战役",Color("45525a"))
 	_key(4,label,Color("db4635"))
 

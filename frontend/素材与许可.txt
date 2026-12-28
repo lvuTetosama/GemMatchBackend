@@ -6,6 +6,7 @@ https://store.steampowered.com/app/2379780/Balatro/
 
 六种宝石
 直接沿用原工程「暮色工坊」里的六张成品贴图。新界面没有调用生图模型。
+特殊宝石由 fx/special_gems.gd 在原贴图上逐像素绘制横箭、竖箭、炸弹和虹彩切面。
 
 标题、分数门槛与胜利文字
 「宝石迷阵」「至少得分」「你赢了！」用 Noto Sans SC 2.04 排印，导出为 art/icons 中的 wordmark.svg、threshold.svg 和 win-0.svg 至 win-3.svg。
@@ -34,7 +35,8 @@ https://github.com/Calinou/kenney-particle-pack/tree/ab7086639ee73be31abd87feb21
 本版在运行时改变星芒大小、颜色和方向。选中、翻转、消除、计分由 Godot 控制，胜利框采用本项目的绘制代码，入场节奏参考用户提供的 https://www.bilibili.com/video/BV1oLkAYmEMJ/ 。
 
 游戏音效
-游戏中的九段音效使用 Kenney（Kenney Vleugels）的 CC0 素材制作。
+爆炸火团和冲击波为本版原创逐帧像素图，爆炸碎片来自当前宝石原图。blast.wav 混合了下列 Impact Sounds 的采矿、拳击、玻璃和软质撞击样本。
+游戏中的十段音效使用 Kenney（Kenney Vleugels）的 CC0 素材制作。
 https://creativecommons.org/publicdomain/zero/1.0/
 
 note.wav、award.wav、bank.wav 分别用于逐颗报分、乘积弹出和总分入账。

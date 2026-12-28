@@ -1,10 +1,9 @@
-// Godot 只负责显示。把随机种子和至多 20 步操作交给原来的 C++ 棋盘，
-// 返回最新分数、提示和最后一步的逐轮消除结果。无需常驻服务。
+// Godot 只保存种子和成功的操作。这里重放输入并把最后一步的事件按轮次交给动画层。
 #include "gem_match/game.hpp"
 #include <charconv>
 #include <cstring>
 #include <iostream>
-#include <string>
+#include <utility>
 using namespace gem_match;
 
 static int number(const char* str) {
@@ -14,60 +13,124 @@ static int number(const char* str) {
     return result.ec == std::errc{} && result.ptr == end ? value : -1;
 }
 
-static Pos pos(int id) { return {id / 8, id % 8}; }
+static Pos pos(int id) { return {id / kBoardSize, id % kBoardSize}; }
 
-// 棋盘按行展开。字符 0 到 5 与 GemType 的六种颜色一一对应。
-static std::string encode(const Grid& grid) {
-    std::string s;
-    for (const auto& row : grid)
-        for (auto gem : row) s += char('0' + int(gem));
-    return s;
+// 低位保留原色。普通、横、竖、炸弹、彩虹各占一组六种贴图。
+struct Picture {
+    Grid colors;
+    SpecialGrid specials;
+
+    void put(Pos p, GemType color, SpecialType kind = SpecialType::None) {
+        colors[p.row][p.col] = color;
+        specials[p.row][p.col] = kind;
+    }
+
+    void write() const {
+        std::cout << '[';
+        for (int i = 0; i < kCellCount; ++i) {
+            auto p = pos(i);
+            if (i) std::cout << ',';
+            std::cout << int(colors[p.row][p.col]) + kGemTypeCount * int(specials[p.row][p.col]);
+        }
+        std::cout << ']';
+    }
+};
+
+static void cells(const std::vector<Pos>& list) {
+    std::cout << '[';
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (i) std::cout << ',';
+        std::cout << cellIndex(list[i]);
+    }
+    std::cout << ']';
 }
 
-int main(int argc, char* argv[]) {
-    if (argc < 2 || argc > 42 || argc % 2 != 0 || number(argv[1]) < 0) return 2;
-    Game game(number(argv[1]), Scoring::ByColor);
-    Grid state = game.grid();
-    TurnResult turn;
-    for (int i = 2; i < argc; i += 2) {
-        int a = number(argv[i]), b = number(argv[i + 1]);
-        if (a < 0 || a >= 64 || b < 0 || b >= 64) return 2;
-        state = game.grid();
-        turn = game.trySwap(pos(a), pos(b));
-        if (i + 2 < argc && !turn.accepted) return 3;
-    }
-    auto hint = game.hint();
-    std::cout << "{\"board\":\"" << encode(game.grid()) << "\",\"score\":" << game.score()
-              << ",\"accepted\":" << (turn.accepted ? "true" : "false")
-              << ",\"hint\":[";
-    if (hint) std::cout << cellIndex(hint->from) << ',' << cellIndex(hint->to);
-    std::cout << "],\"rounds\":[";
-    // 动画用中间棋盘。消除与补充都按游戏类已给出的事件执行，不重新判定三连。
-    bool open = false, shuffled = false;
-    auto finish_round = [&]() {
-        if (open) std::cout << "],\"after\":\"" << encode(state) << "\"}";
-        open = false;
+static void writeRounds(const TurnResult& turn, Picture picture) {
+    std::vector<Pos> triggers, created;
+    const GemsClearedEvent* wave = nullptr;
+    std::int64_t bonus = 0;
+    bool fever = false, shuffled = false;
+    auto finish = [&]() {
+        std::cout << ",\"created\":";
+        cells(created);
+        std::cout << ",\"bonus\":" << bonus << ",\"fever\":" << fever << ",\"after\":";
+        picture.write();
+        std::cout << '}';
+        created.clear();
+        bonus = 0;
+        fever = false;
     };
-    for (const GameEvent& e : turn.events) {
-        if (const auto* s = std::get_if<SwappedEvent>(&e)) {
-            std::swap(state[s->from.row][s->from.col], state[s->to.row][s->to.col]);
-        } else if (const auto* c = std::get_if<GemsClearedEvent>(&e)) {
-            if (open) { finish_round(); std::cout << ','; }
-            open = true;
-            std::cout << "{\"chain\":" << c->chain << ",\"points\":" << c->points << ",\"clear\":[";
-            for (size_t i = 0; i < c->cells.size(); ++i) {
-                if (i) std::cout << ',';
-                std::cout << cellIndex(c->cells[i]);
-            }
-        } else if (const auto* fall = std::get_if<GemFellEvent>(&e)) {
-            state[fall->to.row][fall->to.col] = fall->gem;
-        } else if (const auto* spawn = std::get_if<GemSpawnedEvent>(&e)) {
-            state[spawn->at.row][spawn->at.col] = spawn->gem;
-        } else if (std::holds_alternative<BoardRearrangedEvent>(e)) {
+    std::cout << ",\"rounds\":[";
+    for (const auto& event : turn.events) {
+        if (auto s = std::get_if<SwappedEvent>(&event)) {
+            std::swap(picture.colors[s->from.row][s->from.col], picture.colors[s->to.row][s->to.col]);
+            std::swap(picture.specials[s->from.row][s->from.col], picture.specials[s->to.row][s->to.col]);
+        } else if (auto t = std::get_if<SpecialTriggeredEvent>(&event)) {
+            // 触发事件在所属轮的消除事件之前到达。
+            triggers.push_back(t->at);
+        } else if (auto c = std::get_if<GemsClearedEvent>(&event)) {
+            if (wave) { finish(); std::cout << ','; }
+            wave = c;
+            std::cout << "{\"chain\":" << c->chain << ",\"points\":" << c->points << ",\"clear\":";
+            cells(c->cells);
+            std::cout << ",\"triggered\":";
+            cells(triggers);
+            triggers.clear();
+            for (auto p : c->cells) picture.put(p, GemType::Empty);
+        } else if (auto made = std::get_if<SpecialCreatedEvent>(&event)) {
+            picture.put(made->at, made->gem, made->special);
+            created.push_back(made->at);
+        } else if (auto full = std::get_if<PerfectClearEvent>(&event)) {
+            bonus = full->bonus;
+            fever = full->fever;
+        } else if (auto fall = std::get_if<GemFellEvent>(&event)) {
+            picture.put(fall->to, fall->gem, fall->special);
+        } else if (auto spawn = std::get_if<GemSpawnedEvent>(&event)) {
+            picture.put(spawn->at, spawn->gem);
+        } else if (std::holds_alternative<BoardRearrangedEvent>(event)) {
             shuffled = true;
         }
     }
-    finish_round();
-    std::cout << "],\"shuffled\":" << (shuffled ? "true" : "false") << "}\n";
-    return 0;
+    if (wave) finish();
+    std::cout << "],\"shuffled\":" << shuffled;
+}
+
+int main(int argc, char* argv[]) {
+    if (argc < 2 || number(argv[1]) < 0) return 2;
+    Game game(number(argv[1]));
+    Picture before{game.grid(), game.specials()};
+    TurnResult last;
+    for (int i = 2; i < argc;) {
+        if (std::strcmp(argv[i], "next") == 0) {
+            if (!game.nextLevel()) return 3;
+            last = {};
+            ++i;
+        } else {
+            if (i + 1 >= argc) return 2;
+            int a = number(argv[i]), b = number(argv[i + 1]);
+            if (a < 0 || a >= kCellCount || b < 0 || b >= kCellCount) return 2;
+            before = {game.grid(), game.specials()};
+            last = game.trySwap(pos(a), pos(b));
+            i += 2;
+            if (i < argc && !last.accepted) return 3;
+        }
+    }
+    auto hint = game.hint();
+    const auto& level = game.levelInfo();
+    std::cout << std::boolalpha << "{\"protocol\":2,\"board\":";
+    Picture{game.grid(), game.specials()}.write();
+    std::cout << ",\"score\":" << game.score() << ",\"accepted\":" << last.accepted
+              << ",\"level\":" << level.number << ",\"levels\":" << kLevelCount
+              << ",\"goal\":" << level.targetScore << ",\"steps\":" << game.movesLeft()
+              << ",\"state\":" << int(game.status()) << ",\"has_next\":" << game.hasNextLevel()
+              << ",\"fever_chain\":" << kFeverChain << ",\"values\":[";
+    for (int i = 0; i < kGemTypeCount; ++i) {
+        if (i) std::cout << ',';
+        std::cout << gemBaseScore(static_cast<GemType>(i));
+    }
+    std::cout << "],\"hint\":[";
+    if (hint) std::cout << cellIndex(hint->from) << ',' << cellIndex(hint->to);
+    std::cout << ']';
+    writeRounds(last, before);
+    std::cout << "}\n";
 }

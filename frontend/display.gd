@@ -11,6 +11,7 @@ const SKY := Color("23b3ff")
 var font_cn := FontFile.new()
 var font_number := FontFile.new()
 var icons := {}
+var gems: Array[Texture2D] = []
 var glass: ColorRect
 var marble: ColorRect
 var crt_on := true
@@ -180,3 +181,13 @@ func _glint(point: Vector2, unit: int, color: Color) -> void:
 	for i in range(-2,3):
 		var w: int = [2,1,0][absi(i)]
 		draw_rect(Rect2(point.x-w*unit,point.y+i*unit,(2*w+1)*unit,unit),color)
+
+# 普通棋盘和引力视口使用同一套宝石绘制规则。
+func _pose(id: int, at: Vector2, zoom: Vector2, tilt: float, light: float, height := 2.0, shadow_x := 1.0) -> void:
+	var rect := Rect2(Vector2(-20,-20),Vector2(40,40))
+	draw_set_transform(offset+at+Vector2(shadow_x,height),tilt,zoom)
+	var shade := Color(.015,.01,.03,.58).lerp(Color(.022,.012,.03,.57),shadow_x)
+	draw_texture_rect(gems[id],rect,false,shade)
+	draw_set_transform(offset+at,tilt,zoom)
+	draw_texture_rect(gems[id],rect,false,Color(1.0+light,1.0+light,1.0+light))
+	draw_set_transform(offset)
