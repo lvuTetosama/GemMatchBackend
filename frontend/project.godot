@@ -1,0 +1,28 @@
+; Godot 4, 2D / OpenGL compatibility.
+config_version=5
+
+[application]
+config/name="宝石迷阵 · 绯红街机 · 五关战役 · 过关修复版"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+run/main_scene="res://table.tscn"
+config/icon="res://art/ruby.png"
+boot_splash/bg_color=Color(0.032, 0.020, 0.027, 1)
+boot_splash/show_image=false
+run/max_fps=240
+
+[display]
+window/vsync/vsync_mode=1
+window/size/viewport_width=1280
+window/size/viewport_height=864
+window/size/window_width_override=1496
+window/size/window_height_override=1010
+window/stretch/mode="viewport"
+window/stretch/aspect="keep"
+window/dpi/allow_hidpi=true
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+textures/default_filters/use_nearest_mipmap_filter=false
+environment/defaults/default_clear_color=Color(0.032, 0.020, 0.027, 1)

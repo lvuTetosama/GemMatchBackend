@@ -1,0 +1,23 @@
+# Local Godot state and Windows build products
+/.godot/
+/.import/
+/godot.exe
+/Godot_v*.exe
+/Godot_v*.exe.*
+/bin/
+/build/*
+!/build/.gdignore
+/save/*
+!/save/.gdignore
+*.obj
+*.log
+*.tmp
+*.exe
+*.pdb
+*.ilk
+*.import
+*.uid
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db

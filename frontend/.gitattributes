@@ -1,0 +1,10 @@
+# Keep CRLF in the repository so Windows scripts also work in GitHub ZIP downloads.
+*.cmd -text
+*.gd text eol=lf
+*.gdshader text eol=lf
+*.tscn text eol=lf
+*.godot text eol=lf
+*.png binary
+*.wav binary
+*.ttf binary
+*.otf binary
