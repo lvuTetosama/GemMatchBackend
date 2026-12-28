@@ -12,6 +12,7 @@ C++17 三消游戏规则层，带五关战役、特殊宝石、连消 FEVER 和�
 swap r1 c1 r2 c2    交换两个相邻宝石（行列从 1 开始）
 hint                推荐一步，优先推荐能全屏清场的特殊组合
 next                本关达标后进入下一关
+level N             直接选择第 N 关（1～5），不用从第一关重打
 retry               重开当前关（同一随机种子）
 new [seed]          从第 1 关开始新的五关战役
 help
@@ -33,6 +34,7 @@ quit
 
 每关有步数上限；达标就过关，步数用完还没达标则失败，可以 `retry`。
 过关后调用 `nextLevel()`，打穿五关后 `nextLevel()` 返回 `false`。
+想直接体验彩虹关，输入 `level 4` 或 `level 5` 即可跳到对应关卡。
 
 ## 特殊宝石
 
@@ -66,7 +68,7 @@ gem_match::Game game(seed);
 game.levelNumber();  game.levelInfo();  game.movesLeft();
 game.status();       game.score();      game.specialAt(pos);
 gem_match::TurnResult result = game.trySwap(a, b);
-game.nextLevel();    game.restartLevel();
+game.startLevel(4);  game.nextLevel();  game.restartLevel();
 ```
 
 新增事件：`SpecialCreatedEvent`、`SpecialTriggeredEvent`、`PerfectClearEvent`
@@ -76,4 +78,4 @@ game.nextLevel();    game.restartLevel();
 ## 运行测试
 
 把 `gem_match_tests` 设为启动项目后 `Ctrl+F5`，或运行
-`bin\Release\gem_match_tests.exe`。当前 **12/12 组测试通过**。
+`bin\Release\gem_match_tests.exe`。当前 **13/13 组测试通过**。

@@ -385,6 +385,15 @@ void Game::reset(std::uint32_t seed) {
     beginLevel(seed);
 }
 
+bool Game::startLevel(int levelNumber) {
+    if (levelNumber < 1 || levelNumber > kLevelCount) {
+        return false;
+    }
+    levelNumber_ = levelNumber;
+    beginLevel(seedForLevel(levelNumber_));
+    return true;
+}
+
 void Game::beginLevel(std::uint32_t seed) {
     board_.reset(seed);
     score_ = 0;

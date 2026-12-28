@@ -53,6 +53,7 @@ void printHelp() {
               << "  swap r1 c1 r2 c2  swap two adjacent gems (1-based coordinates)\n"
               << "  hint              show one legal swap (including special combos)\n"
               << "  next              enter the next level after clearing this one\n"
+              << "  level N           jump directly to any level from 1 to 5\n"
               << "  retry             restart the current level with the same seed\n"
               << "  new [seed]        start a new five-level campaign\n"
               << "  help              show this help\n"
@@ -263,6 +264,16 @@ int main(int argc, char** argv) {
             const int currentLevel = game.levelNumber();
             game.restartLevel();
             std::cout << "Level " << currentLevel << " restarted with the same seed.\n";
+            printBoard(game);
+            continue;
+        }
+        if (command == "level") {
+            int requestedLevel = 0;
+            if (!(input >> requestedLevel) || !game.startLevel(requestedLevel)) {
+                std::cout << "Usage: level N  (N must be 1..5)\n";
+                continue;
+            }
+            std::cout << "Jumped to Level " << game.levelNumber() << "!\n";
             printBoard(game);
             continue;
         }

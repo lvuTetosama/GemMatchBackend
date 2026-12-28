@@ -871,6 +871,78 @@ void testLevelsAndAutoplay() {
               << (sawFever ? "yes" : "no") << "\n";
 }
 
+void testLevelSelect() {
+    Game game(4);
+    const Grid initialGrid = game.grid();
+    const SpecialGrid initialSpecials = game.specials();
+
+    CHECK(game.startLevel(4));
+    CHECK(game.levelNumber() == 4);
+    CHECK(game.status() == LevelStatus::Playing);
+    CHECK(game.score() == 0);
+    CHECK(game.movesLeft() == levelConfig(4).moves);
+    CHECK(game.grid() == Board(4u + 3u * 7919u).grid());
+    CHECK(game.specialAt({3, 3}) == SpecialType::ColorBomb);
+    CHECK(game.specialAt({3, 4}) == SpecialType::Bomb);
+    const std::optional<Move> level4Hint = game.hint();
+    CHECK(level4Hint.has_value());
+    CHECK(*level4Hint == (Move{{3, 3}, {3, 4}}));
+
+    const Grid beforeInvalid = game.grid();
+    const int movesBeforeInvalid = game.movesLeft();
+    CHECK(!game.startLevel(0));
+    CHECK(!game.startLevel(-1));
+    CHECK(!game.startLevel(6));
+    CHECK(game.levelNumber() == 4);
+    CHECK(game.grid() == beforeInvalid);
+    CHECK(game.score() == 0);
+    CHECK(game.movesLeft() == movesBeforeInvalid);
+    CHECK(game.status() == LevelStatus::Playing);
+
+    const TurnResult level4Move = game.trySwap(level4Hint->from, level4Hint->to);
+    CHECK(level4Move.accepted);
+    CHECK(!eventsOfType<PerfectClearEvent>(level4Move).empty());
+    CHECK(game.score() >= 4640);
+    CHECK(game.status() == LevelStatus::Playing);
+
+    CHECK(game.startLevel(5));
+    CHECK(game.levelNumber() == 5);
+    CHECK(game.status() == LevelStatus::Playing);
+    CHECK(game.score() == 0);
+    CHECK(game.movesLeft() == levelConfig(5).moves);
+    CHECK(game.grid() == Board(4u + 4u * 7919u).grid());
+    CHECK(game.specialAt({3, 3}) == SpecialType::ColorBomb);
+    CHECK(game.specialAt({3, 4}) == SpecialType::ColorBomb);
+    const std::optional<Move> level5Hint = game.hint();
+    CHECK(level5Hint.has_value());
+    CHECK(*level5Hint == (Move{{3, 3}, {3, 4}}));
+    const TurnResult finale = game.trySwap(level5Hint->from, level5Hint->to);
+    CHECK(finale.accepted);
+    const auto perfects = eventsOfType<PerfectClearEvent>(finale);
+    CHECK(!perfects.empty());
+    CHECK(perfects.front()->level == 5);
+    CHECK(perfects.front()->bonus == 5000);
+    CHECK(game.status() == LevelStatus::Cleared);
+    CHECK(game.hasNextLevel() == false);
+    CHECK(!game.nextLevel());
+
+    CHECK(game.startLevel(2));
+    CHECK(game.levelNumber() == 2);
+    CHECK(game.status() == LevelStatus::Playing);
+    CHECK(game.score() == 0);
+    CHECK(game.movesLeft() == levelConfig(2).moves);
+    CHECK(game.specialAt({2, 2}) == SpecialType::RowBlaster);
+    CHECK(game.specialAt({5, 5}) == SpecialType::ColumnBlaster);
+
+    CHECK(game.startLevel(1));
+    CHECK(game.levelNumber() == 1);
+    CHECK(game.status() == LevelStatus::Playing);
+    CHECK(game.score() == 0);
+    CHECK(game.movesLeft() == levelConfig(1).moves);
+    CHECK(game.grid() == initialGrid);
+    CHECK(game.specials() == initialSpecials);
+}
+
 void testLevelFailureAndRetry() {
     bool foundFailure = false;
     for (std::uint32_t seed = 0; seed < 300 && !foundFailure; ++seed) {
@@ -1109,6 +1181,7 @@ int main() {
         {"special activations", testSpecialActivations},
         {"special swap combos", testSpecialSwapCombos},
         {"levels and autoplay", testLevelsAndAutoplay},
+        {"level select", testLevelSelect},
         {"level failure and retry", testLevelFailureAndRetry},
         {"game swap and revert", testGameSwapAndRevert},
         {"cascade and scoring", testCascadeAndScoring},

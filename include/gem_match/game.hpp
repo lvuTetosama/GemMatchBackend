@@ -143,6 +143,10 @@ public:
     // Starts a fresh five-level campaign from level 1.
     void reset(std::uint32_t seed);
 
+    // Jumps directly to any level 1..5 using the same deterministic seed sequence.
+    // Invalid level numbers leave the current game untouched and return false.
+    bool startLevel(int levelNumber);
+
     // Applies a swap. An unmatched swap is rolled back and does not cost a move.
     TurnResult trySwap(Pos a, Pos b);
 
